@@ -1,4 +1,4 @@
-name: build-crdroid-ksu
+name: build-mimir-ksu
 on:
   workflow_dispatch:
   push:
@@ -17,29 +17,18 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
             git make bc bison flex zip cpio python3 libssl-dev ccache build-essential
 
-      - name: Clone crDroid 13 kernel source (exact ROM kernel)
-        run: git clone --depth=1 https://github.com/crdroidandroid/android_kernel_xiaomi_lavender -b 13.0 KERNEL
+      - name: Clone Mimir kernel KSU branch (SAME kernel crDroid v9.12 uses, 4.4.302)
+        run: git clone --recurse-submodules https://github.com/rehork/kernel_lavender -b KSU KERNEL
 
-      - name: Integrate KernelSU-Next (good non-GKI / 4.4 support)
+      - name: Show kernel + KSU info
         run: |
           cd KERNEL
-          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s next
-          echo "--- KSU dir ---"; ls drivers/kernelsu 2>/dev/null | head; ls KernelSU-Next 2>/dev/null | head
+          grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL)' Makefile
+          echo "--- drivers/kernelsu symlink ---"; ls -la drivers/kernelsu || true
+          echo "--- KernelSU version ---"; grep -rE 'KSU_VERSION|versionCode' KernelSU/kernel/Makefile KernelSU/manager/app/build.gradle.kts 2>/dev/null | head
 
       - name: Clone nexus-clang toolchain
         run: git clone --depth=1 -b nexus-14 https://gitlab.com/Project-Nexus/nexus-clang.git KERNEL/clang
-
-      - name: Enable KSU + kprobes in defconfig
-        run: |
-          cd KERNEL
-          D=arch/arm64/configs/lavender-perf_defconfig
-          {
-            echo "CONFIG_KSU=y"
-            echo "CONFIG_KPROBES=y"
-            echo "CONFIG_HAVE_KPROBES=y"
-            echo "CONFIG_KPROBE_EVENTS=y"
-            echo "CONFIG_OVERLAY_FS=y"
-          } >> "$D"
 
       - name: Build kernel
         run: |
@@ -47,7 +36,7 @@ jobs:
           export PATH="$PWD/clang/bin:$PATH"
           export ARCH=arm64 SUBARCH=arm64
           export KBUILD_BUILD_USER=claude KBUILD_BUILD_HOST=gha
-          make O=out ARCH=arm64 lavender-perf_defconfig
+          make O=out ARCH=arm64 lavender_defconfig
           make -j"$(nproc)" O=out ARCH=arm64 \
             CC=clang \
             CROSS_COMPILE=aarch64-linux-gnu- \
@@ -64,15 +53,13 @@ jobs:
           git clone --depth=1 https://github.com/Projects-aRise/AnyKernel3 AK3
           cp KERNEL/out/arch/arm64/boot/Image.gz-dtb AK3/
           cp KERNEL/out/arch/arm64/boot/Image.gz-dtb ./Image.gz-dtb
-          cd AK3
-          zip -r9 ../crdroid-ksu.zip * -x '.git*'
-          cd ..
-          md5sum crdroid-ksu.zip Image.gz-dtb
+          cd AK3 && zip -r9 ../mimir-ksu.zip * -x '.git*' && cd ..
+          md5sum mimir-ksu.zip Image.gz-dtb
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: crdroid-ksu
+          name: mimir-ksu
           path: |
-            crdroid-ksu.zip
+            mimir-ksu.zip
             Image.gz-dtb
