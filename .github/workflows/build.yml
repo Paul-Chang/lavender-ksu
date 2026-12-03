@@ -11,11 +11,12 @@ jobs:
   build:
     runs-on: ubuntu-22.04
     steps:
-      - name: Install build deps
+      - name: Install build deps (incl GNU cross binutils for linking)
         run: |
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-            git make bc bison flex zip cpio python3 libssl-dev ccache build-essential
+            git make bc bison flex zip cpio python3 libssl-dev ccache build-essential \
+            gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
 
       - name: Clone Mimir kernel KSU branch (SAME kernel crDroid v9.12 uses, 4.4.302)
         run: git clone --recurse-submodules https://github.com/rehork/kernel_lavender -b KSU KERNEL
@@ -39,12 +40,9 @@ jobs:
           make O=out ARCH=arm64 lavender_defconfig
           make -j"$(nproc)" O=out ARCH=arm64 \
             CC=clang \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            LLVM=1 LLVM_IAS=1 \
-            LD=ld.lld AR=llvm-ar NM=llvm-nm \
-            OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump \
-            STRIP=llvm-strip READELF=llvm-readelf OBJSIZE=llvm-size \
             2>&1 | tee build.log
           test -f out/arch/arm64/boot/Image.gz-dtb || { echo "=== BUILD FAILED (tail) ==="; tail -80 build.log; exit 1; }
 
