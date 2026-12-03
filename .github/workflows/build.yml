@@ -1,4 +1,4 @@
-name: build-lavender-ksu
+name: build-crdroid-ksu
 on:
   workflow_dispatch:
   push:
@@ -15,19 +15,31 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-            git make bc bison flex zip cpio python3 libssl-dev ccache aria2 build-essential
+            git make bc bison flex zip cpio python3 libssl-dev ccache build-essential
 
-      - name: Clone kernel source (a13-cam, KernelSU integrated)
-        run: git clone --depth=1 https://github.com/RooGhz720/kernel_xiaomi_lavender -b a13-cam KERNEL
+      - name: Clone crDroid 13 kernel source (exact ROM kernel)
+        run: git clone --depth=1 https://github.com/crdroidandroid/android_kernel_xiaomi_lavender -b 13.0 KERNEL
+
+      - name: Integrate KernelSU-Next (good non-GKI / 4.4 support)
+        run: |
+          cd KERNEL
+          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s next
+          echo "--- KSU dir ---"; ls drivers/kernelsu 2>/dev/null | head; ls KernelSU-Next 2>/dev/null | head
 
       - name: Clone nexus-clang toolchain
         run: git clone --depth=1 -b nexus-14 https://gitlab.com/Project-Nexus/nexus-clang.git KERNEL/clang
 
-      - name: Show KernelSU version
+      - name: Enable KSU + kprobes in defconfig
         run: |
-          echo "--- KernelSU dir ---"
-          ls KERNEL/KernelSU 2>/dev/null | head
-          grep -rE "KSU_VERSION|CONFIG_KSU" KERNEL/arch/arm64/configs/lavender_defconfig || true
+          cd KERNEL
+          D=arch/arm64/configs/lavender-perf_defconfig
+          {
+            echo "CONFIG_KSU=y"
+            echo "CONFIG_KPROBES=y"
+            echo "CONFIG_HAVE_KPROBES=y"
+            echo "CONFIG_KPROBE_EVENTS=y"
+            echo "CONFIG_OVERLAY_FS=y"
+          } >> "$D"
 
       - name: Build kernel
         run: |
@@ -35,7 +47,7 @@ jobs:
           export PATH="$PWD/clang/bin:$PATH"
           export ARCH=arm64 SUBARCH=arm64
           export KBUILD_BUILD_USER=claude KBUILD_BUILD_HOST=gha
-          make O=out ARCH=arm64 lavender_defconfig
+          make O=out ARCH=arm64 lavender-perf_defconfig
           make -j"$(nproc)" O=out ARCH=arm64 \
             CC=clang \
             CROSS_COMPILE=aarch64-linux-gnu- \
@@ -45,27 +57,22 @@ jobs:
             OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump \
             STRIP=llvm-strip READELF=llvm-readelf OBJSIZE=llvm-size \
             2>&1 | tee build.log
-          test -f out/arch/arm64/boot/Image.gz-dtb || { echo "=== BUILD FAILED (tail) ==="; tail -60 build.log; exit 1; }
+          test -f out/arch/arm64/boot/Image.gz-dtb || { echo "=== BUILD FAILED (tail) ==="; tail -80 build.log; exit 1; }
 
-      - name: Package AnyKernel3 zip
+      - name: Package AnyKernel3 zip + raw image
         run: |
           git clone --depth=1 https://github.com/Projects-aRise/AnyKernel3 AK3
           cp KERNEL/out/arch/arm64/boot/Image.gz-dtb AK3/
+          cp KERNEL/out/arch/arm64/boot/Image.gz-dtb ./Image.gz-dtb
           cd AK3
-          zip -r9 ../lavender-KSU.zip * -x '.git*'
+          zip -r9 ../crdroid-ksu.zip * -x '.git*'
           cd ..
-          md5sum lavender-KSU.zip
+          md5sum crdroid-ksu.zip Image.gz-dtb
 
-      - name: Upload artifact
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: lavender-KSU
-          path: lavender-KSU.zip
-
-      - name: Publish release (public download)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "ksu-${{ github.run_number }}" lavender-KSU.zip \
-            --title "lavender KSU kernel #${{ github.run_number }}" \
-            --notes "KernelSU kernel for Redmi Note 7 (lavender), a13-cam branch. Flash via OrangeFox/TWRP."
+          name: crdroid-ksu
+          path: |
+            crdroid-ksu.zip
+            Image.gz-dtb
