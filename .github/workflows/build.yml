@@ -28,6 +28,12 @@ jobs:
           echo "--- drivers/kernelsu symlink ---"; ls -la drivers/kernelsu || true
           echo "--- KernelSU version ---"; grep -rE 'KSU_VERSION|versionCode' KernelSU/kernel/Makefile KernelSU/manager/app/build.gradle.kts 2>/dev/null | head
 
+      - name: Fix KSU version (was falling back to 16; hardcode to match v0.7.1 manager 11366)
+        run: |
+          cd KERNEL
+          sed -i 's/-DKSU_VERSION=16/-DKSU_VERSION=11366/g' KernelSU/kernel/Makefile
+          echo "--- after fix ---"; grep -nE 'DKSU_VERSION' KernelSU/kernel/Makefile
+
       - name: Clone nexus-clang toolchain
         run: git clone --depth=1 -b nexus-14 https://gitlab.com/Project-Nexus/nexus-clang.git KERNEL/clang
 
